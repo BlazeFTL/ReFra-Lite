@@ -35,10 +35,9 @@ jobs:
           zip -1 -r "$RUNNER_TEMP/ReFra-Lite-source.zip" . \
             -x './.git/*'
 
-      - name: Upload ZIP
-        uses: actions/upload-artifact@v4
+      - name: Upload ZIP directly
+        uses: actions/upload-artifact@v7
         with:
-          name: ReFra-Lite-Filtered-Source
           path: ${{ runner.temp }}/ReFra-Lite-source.zip
-          compression-level: 0
+          archive: false
           retention-days: 7
