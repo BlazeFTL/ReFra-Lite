@@ -86,7 +86,18 @@ jobs:
           fi
 
       - name: Build APK (arm64-v8a, offline, no ML)
-        run: ./gradlew --build-cache --stacktrace :app:androidApp:assembleArm64-v8aNoMLRelease
+        run: ./gradlew --build-cache --console=plain --stacktrace :app:androidApp:assembleArm64-v8aNoMLRelease 2>&1 | tee build.log
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          grep -nE -A8 "^e: |What went wrong|Execution failed for task|^FAILURE|FAIL " build.log | head -n 150 || true
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
 
       - name: APK size report
         if: always()
