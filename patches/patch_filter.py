@@ -43,10 +43,12 @@ object HideVideos {
 ''',
 )
 
+# After the isolated-process early return: isolated services share GalleryApp but have no UserManager,
+# so getSharedPreferences() there throws NullPointerException.
 rep(
     "app/androidApp/src/main/kotlin/com/dot/gallery/GalleryApp.kt",
-    "        AppLogger.sink = AppLog::log\n",
-    "        AppLogger.sink = AppLog::log\n"
+    "        if (getProcessName() != packageName) return\n",
+    "        if (getProcessName() != packageName) return\n"
     "        com.dot.gallery.core.util.ext.HideVideos.init(this)\n",
 )
 
