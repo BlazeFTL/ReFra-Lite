@@ -56,7 +56,8 @@ jobs:
       - name: Tune Gradle
         run: |
           chmod +x ./gradlew
-          echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
+          echo "org.gradle.jvmargs=-Xmx7g -Dfile.encoding=UTF-8" >> gradle.properties
+          echo "kotlin.daemon.jvmargs=-Xmx4g" >> gradle.properties
           echo "org.gradle.workers.max=2" >> gradle.properties
 
       - name: Signing key
