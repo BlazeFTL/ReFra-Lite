@@ -48,7 +48,7 @@ jobs:
       - name: Apply patches
         run: |
           set -e
-          for p in patches/patch_size.py patches/patch_ui.py patches/patch_filter.py; do
+          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py; do
             echo "== $p"
             python3 "$p"
           done
@@ -89,14 +89,34 @@ jobs:
         run: ./gradlew --build-cache --stacktrace :app:androidApp:assembleArm64-v8aNoMLRelease
 
       - name: APK size report
+        if: always()
+        continue-on-error: true
         run: |
-          for apk in app/androidApp/build/outputs/apk-renamed/*/*/*.apk; do
-            echo "### $apk"
-            ls -lh "$apk"
-            unzip -lv "$apk" | sort -k3 -n -r | head -n 25
-          done
+          python3 - <<'PY'
+          import glob, zipfile, collections
+          for apk in glob.glob("app/androidApp/build/outputs/apk-renamed/*/*/*.apk"):
+              infos = zipfile.ZipFile(apk).infolist()
+              mb = lambda n: round(n / 1048576, 1)
+              print("###", apk, mb(sum(i.compress_size for i in infos)), "MB")
+              cat = collections.Counter()
+              for i in infos:
+                  n = i.filename
+                  if n.endswith(".dex"): k = "dex"
+                  elif n.startswith("lib/"): k = "lib"
+                  elif n.startswith("assets/composeResources"): k = "assets/composeResources"
+                  elif n.startswith("composeResources"): k = "root composeResources"
+                  elif n.startswith("res/") or n == "resources.arsc": k = "res+arsc"
+                  else: k = "other"
+                  cat[k] += i.compress_size
+              for k, v in cat.most_common():
+                  print(f"{mb(v):7} MB  {k}")
+              print("--- top 25")
+              for i in sorted(infos, key=lambda i: -i.compress_size)[:25]:
+                  print(f"{mb(i.compress_size):7} MB  {i.filename}")
+          PY
 
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: gallery-lite-arm64
           path: app/androidApp/build/outputs/apk-renamed/**/*.apk

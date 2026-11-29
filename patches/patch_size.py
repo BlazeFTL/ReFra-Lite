@@ -40,7 +40,8 @@ rep(
     "edit = mutableLocalSource && !input.isVideo,",
 )
 
-# Compress native libs inside the APK, and keep FFmpeg libs out even if a dependency ships them.
+# Compress dex + native libs inside the APK, drop the duplicate root composeResources copy (assets/ copy stays),
+# and keep FFmpeg libs out even if a dependency ships them.
 rep(
     "app/androidApp/build.gradle.kts",
     '''        resources {
@@ -49,6 +50,10 @@ rep(
     }''',
     '''        resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/composeResources/**"
+        }
+        dex {
+            useLegacyPackaging = true
         }
         jniLibs {
             useLegacyPackaging = true
