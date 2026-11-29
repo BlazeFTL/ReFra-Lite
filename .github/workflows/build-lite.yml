@@ -1,0 +1,102 @@
+name: Build Lite APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "website/**"
+
+concurrency:
+  group: build-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/powershell || true
+
+      - name: Install pinned NDK and CMake
+        run: |
+          NDK_VERSION="$(sed -n 's/^refra\.ndkVersion=//p' gradle.properties | head -n1)"
+          test -n "$NDK_VERSION"
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "cmake;3.31.6" >/dev/null
+          set -o pipefail
+          grep -Fqx "Pkg.Revision = $NDK_VERSION" "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties"
+
+      - name: Recreate empty model dirs (git drops empty dirs)
+        run: mkdir -p app/ml-models-pack/src/main/assets app/ml-models-pack/src/main/model-parts ml-models/src/main/assets
+
+      - name: Apply patches
+        run: |
+          set -e
+          for p in patches/patch_size.py patches/patch_ui.py patches/patch_filter.py; do
+            echo "== $p"
+            python3 "$p"
+          done
+
+      - name: Tune Gradle
+        run: |
+          chmod +x ./gradlew
+          echo "org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8" >> gradle.properties
+          echo "org.gradle.workers.max=2" >> gradle.properties
+
+      - name: Signing key
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          ALIAS: ${{ secrets.ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "$SIGNING_KEY" | base64 -d > app/androidApp/release_key.jks
+            {
+              echo "SIGNING_KEY_ALIAS=$ALIAS"
+              echo "SIGNING_KEY_PASSWORD=$KEY_PASSWORD"
+              echo "SIGNING_STORE_PASSWORD=$KEY_STORE_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEY secret. Using a throwaway key; APK will not update-install over a previous build."
+            keytool -genkeypair -keystore app/androidApp/release_key.jks -alias lite \
+              -storepass litepass -keypass litepass -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Gallery Lite"
+            {
+              echo "SIGNING_KEY_ALIAS=lite"
+              echo "SIGNING_KEY_PASSWORD=litepass"
+              echo "SIGNING_STORE_PASSWORD=litepass"
+            } >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK (arm64-v8a, offline, no ML)
+        run: ./gradlew --build-cache --stacktrace :app:androidApp:assembleArm64-v8aNoMLRelease
+
+      - name: APK size report
+        run: |
+          for apk in app/androidApp/build/outputs/apk-renamed/*/*/*.apk; do
+            echo "### $apk"
+            ls -lh "$apk"
+            unzip -lv "$apk" | sort -k3 -n -r | head -n 25
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gallery-lite-arm64
+          path: app/androidApp/build/outputs/apk-renamed/**/*.apk
