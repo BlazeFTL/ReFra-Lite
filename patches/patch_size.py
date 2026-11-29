@@ -40,7 +40,8 @@ rep(
     "edit = mutableLocalSource && !input.isVideo,",
 )
 
-# Compress dex + native libs inside the APK, drop the duplicate root composeResources copy (assets/ copy stays),
+# Compress dex + native libs inside the APK, drop duplicate root font copies (fonts load from assets/; strings and
+# images load ONLY from the root composeResources classpath copy, so never exclude that),
 # and keep FFmpeg libs out even if a dependency ships them.
 rep(
     "app/androidApp/build.gradle.kts",
@@ -50,7 +51,7 @@ rep(
     }''',
     '''        resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "/composeResources/**"
+            excludes += "/composeResources/*/font/**"
         }
         dex {
             useLegacyPackaging = true
