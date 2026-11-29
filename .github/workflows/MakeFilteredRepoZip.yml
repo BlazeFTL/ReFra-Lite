@@ -1,0 +1,44 @@
+
+name: Build Filtered Source ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Remove excluded files and folders
+        run: |
+          rm -rf \
+            app/ml-models-pack/src/main/assets \
+            app/ml-models-pack/src/main/model-parts \
+            editor/figma-review
+
+          rm -f \
+            ml-models/src/main/assets/vocab.json \
+            ml-models/src/main/assets/merges.txt \
+            ml-models/src/main/assets/visual_quant.onnx \
+            ml-models/src/main/assets/textual_quant.onnx
+
+      - name: Create ZIP
+        run: |
+          zip -1 -r "$RUNNER_TEMP/ReFra-Lite-source.zip" . \
+            -x './.git/*'
+
+      - name: Upload ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReFra-Lite-Filtered-Source
+          path: ${{ runner.temp }}/ReFra-Lite-source.zip
+          compression-level: 0
+          retention-days: 7
