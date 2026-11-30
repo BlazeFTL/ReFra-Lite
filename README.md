@@ -1,57 +1,75 @@
-# ReFra
-> An Android Gallery app built with Jetpack Compose.
-> 
-> The goal of this project is to create and bring the Gallery app everyone wants, with the features everyone needs. FOSS
+# ReFra-Lite
 
-![Downloads](https://img.shields.io/github/downloads/IacobIonut01/Gallery/total?color=%23247EE0&label=Downloads)
-[![CI](https://github.com/IacobIonut01/Gallery/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/IacobIonut01/Gallery/actions/workflows/nightly.yml)
-![License](https://img.shields.io/github/license/IacobIonut01/Gallery?color=%23247EE0)
-[![Crowdin](https://badges.crowdin.net/gallery-compose/localized.svg)](https://crowdin.com/project/gallery-compose)
-![GitHub Repo stars](https://img.shields.io/github/stars/IacobIonut01/Gallery?color=%23247EE0)
+A slimmed-down, offline build of [ReFra](https://github.com/IacobIonut01/ReFra), the Jetpack Compose gallery app.
 
-![](./screenshots/preview.png)
-[![Crowdin](./screenshots/items/support_banner.png)](https://crowdin.com/project/gallery-compose)
-[![Community](./screenshots/items/community_banner.png)](https://t.me/GalleryCompose)
+This fork does not rewrite upstream. It tracks upstream and applies a small set of patch scripts at build time. The goal is a smaller, simpler gallery that opens straight into your albums.
 
-## Download
-[<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png"
-    alt="Get it on F-Droid"
-    height="80">](https://f-droid.org/packages/com.dot.gallery)
-[<img 
-    alt='Get it on Google Play'
-    src='https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png'
-    height="80" />](https://play.google.com/store/apps/details?id=com.dot.gallery.gplay&pcampaignid=pcampaignidMKT-Other-global-all-co-prtnr-py-PartBadge-Mar2515-1)
-[<img 
-    alt='Get it on GitHub'
-    src='./screenshots/items/get-it-on-github.png'
-    height="80" />](https://github.com/IacobIonut01/Gallery/releases/latest)
-[<img
-    alt='Get it on Obtainium'
-    src='./screenshots/items/get-it-on-obtainium.png'
-    height="80" />](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/IacobIonut01/ReFra)
+## What changes
 
-## Support
-- Translate the project using the link from above
-- Donations:
-    - Use the links on the right side of the repo (Sponsor me)
-    - More options available in-app (Settings -> Donate)
-## Frequent Questions
-- Why 'ReFra'?
-    - Refra is a short form of 'refraction', which is the bending of light when it passes through different mediums. This app aims to refract our perception of media files, making them more accessible and easier to manage.
-- What is the `offline` variant?
-    - The `offline` variant is a version of the app with all online features removed — maps, cloud provider support (Immich, ownCloud, etc.), and any functionality that requires an internet connection, even on a local network. This is useful for users who want a fully self-contained gallery with no network permissions.
-- Why Google Play version is 'Paid'?
-    - It's just another way to support the project while getting back automatic updates via Google Play
-- Why Android 11 is the minimum version required?
-    - Some Media features and APIs require Android 11 as a minimum version [Trash feature, most APIs used in the app]
-- Will you support lower android versions?
-    - While this is not a priority right now, I do have in mind to include support for lower Android versions at a cost of reduced features. If anyone volntueers to do so before me can request a pull request.
-- Can I verify the downloaded APK file?
-    - Checksums of APKs are provided in the release notes. The signing certificate fingerprint is listed below:
-      - SHA-256: `78:46:05:DD:50:75:BE:05:82:78:A5:42:5C:BD:E5:21:31:62:CB:B4:59:1B:44:28:F4:4E:75:E0:8C:C6:43:8A`
-      - SHA-1: `AD:93:69:27:F2:3B:33:99:FC:C0:B2:8A:25:44:C8:1C:AA:42:B0:9A`
-      - MD5: `73:FC:3C:60:14:D3:69:6D:1B:DA:34:F1:BF:5A:33:3C`
-- Will you add [X] feature?
-    - Please open a new feature request under 'Issues' tab and if the feature will be considered useful and possible can be added.
-- Can you remove permission [X]?
-    - Several permissions (e.g. Internet connectivity, location) are for showing a map preview of your current photo location data. If you do not need this feature, you can download an `offline` release from the [Releases page](https://github.com/IacobIonut01/ReFra/releases).
+**Smaller and offline**
+- Offline variant: no maps, no cloud providers, no network permissions.
+- No bundled AI/ML models and no ONNX Runtime.
+- Video editor and its FFmpeg libraries removed.
+- Compressed dex and native libraries inside the APK.
+
+**Simpler interface**
+- Library is the only start screen. No bottom bar.
+- Search sits in the top bar.
+- No shortcut row, filter chips or media-type albums above your albums.
+- Album pages use a compact top bar: name, item count, size and date range, with Slideshow and Sort and filter always visible.
+
+**Fewer features**
+- Top-bar menu: Filter media replaces Backup & Sync. It hides all videos from albums and album contents.
+- Switched off: merge albums by name, group similar photos, monthly highlights, story cards, visual search.
+- Settings trimmed to match: Security & privacy, Smart features, default screen, classic navigation and related rows are gone.
+
+## Identity
+
+| | |
+|:---|:---|
+| App name | ReFra-Lite |
+| Alternative name | Gallery (unchanged, selectable in Settings > Appearance) |
+| Package | `com.dot.gallery.lite` |
+
+The package differs from upstream, so ReFra-Lite installs next to the original app instead of replacing it.
+
+## Builds
+
+Run **Build Lite APK** from the Actions tab.
+
+- arm64-v8a is always built.
+- Tick **Also build armeabi-v7a (arm7)** to add a 32-bit build.
+- Each ABI builds on its own runner and uploads its APK the moment it finishes, so the faster build is available first.
+- APKs are uploaded directly, not zipped.
+- Pushes to `main` build arm64 only. Markdown and `website/` changes do not trigger a build.
+
+Add `SIGNING_KEY`, `ALIAS`, `KEY_PASSWORD` and `KEY_STORE_PASSWORD` as repository secrets to sign with your own key. Without them each build uses a throwaway key, and the APK cannot update over a previous build.
+
+## Upstream sync
+
+**Sync Upstream** runs every 24 hours and can also be started manually. It merges upstream's default branch into this one.
+
+- On any conflict in `README.md`, this README is kept.
+- Workflow files in `.github/workflows` are never taken from upstream.
+- Any other conflict fails the run, so nothing is pushed half-merged.
+- Pushes made by the sync do not start a build. Run **Build Lite APK** after a sync to build the new upstream code.
+
+## Patches
+
+All changes live in [`patches/`](patches). `patchlib.py` anchors each edit to exact upstream text and fails the build if the anchor moved. When upstream changes a file a patch touches, the build log names the patch and the anchor to update.
+
+| Patch | Purpose |
+|:---|:---|
+| `patch_size.py` | Offline variant, video editor removal, compressed libs |
+| `patch_noml.py` | Drops ONNX Runtime and AI cutout |
+| `patch_ui.py` | Library-only layout, top-bar search, trimmed customize sheet |
+| `patch_filter.py` | Filter media (hide videos) |
+| `patch_library.py` | Loading skeleton position |
+| `patch_features.py` | Switches off removed features |
+| `patch_settings.py` | Removes matching settings rows |
+| `patch_albumview.py` | Compact album page top bar |
+| `patch_rename.py` | App name, package name, APK file name |
+
+## License and credits
+
+ReFra is created by [IacobIonut01](https://github.com/IacobIonut01) and contributors. This fork keeps the upstream [license](LICENSE) and is not affiliated with the upstream project.
