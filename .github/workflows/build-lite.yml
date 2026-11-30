@@ -48,7 +48,7 @@ jobs:
       - name: Apply patches
         run: |
           set -e
-          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py; do
+          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py patches/patch_library.py patches/patch_features.py patches/patch_settings.py patches/patch_albumview.py; do
             echo "== $p"
             python3 "$p"
           done
