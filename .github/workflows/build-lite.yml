@@ -7,6 +7,10 @@ on:
         description: "Also build armeabi-v7a (arm7)"
         type: boolean
         default: false
+      release:
+        description: "Publish a GitHub release with the APKs"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore:
@@ -168,3 +172,49 @@ jobs:
               for i in sorted(infos, key=lambda i: -i.compress_size)[:25]:
                   print(f"{mb(i.compress_size):7} MB  {i.filename}")
           PY
+
+  release:
+    needs: build
+    if: ${{ !cancelled() && inputs.release }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: app/androidApp/build.gradle.kts
+          sparse-checkout-cone-mode: false
+
+      - name: Download APKs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*.apk"
+          path: apks
+          merge-multiple: true
+
+      - name: Create release
+        run: |
+          set -euo pipefail
+          ls -l apks
+          VER="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/androidApp/build.gradle.kts | head -n1)"
+          test -n "$VER"
+          TAG="v${VER}-lite.${GITHUB_RUN_NUMBER}"
+          {
+            echo "Lean offline build of [ReFra](https://github.com/IacobIonut01/ReFra). Installs next to upstream as \`com.dot.gallery.lite\`."
+            echo
+            echo "Built from commit \`${GITHUB_SHA::7}\`."
+            echo
+            echo "**SHA-256**"
+            echo '```'
+            (cd apks && sha256sum *.apk)
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" apks/*.apk \
+            --target "$GITHUB_SHA" \
+            --title "ReFra-Lite $VER (build $GITHUB_RUN_NUMBER)" \
+            --notes-file notes.md \
+            --latest
