@@ -1,0 +1,70 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: IacobIonut01/ReFra
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Merge upstream
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          UP_BRANCH="$(git ls-remote --symref upstream HEAD | awk '/^ref:/ {sub("refs/heads/", "", $2); print $2}')"
+          test -n "$UP_BRANCH"
+          git fetch --no-tags upstream "$UP_BRANCH"
+          UP="FETCH_HEAD"
+
+          if ! git merge-base HEAD "$UP" >/dev/null 2>&1; then
+            echo "::error::No shared history with $UPSTREAM_REPO. This repo must be a real fork of it."
+            exit 1
+          fi
+          if git merge-base --is-ancestor "$UP" HEAD; then
+            echo "Already up to date with $UPSTREAM_REPO@$UP_BRANCH."
+            exit 0
+          fi
+
+          git merge --no-commit --no-ff "$UP" || true
+
+          # Conflict rule: our README always wins, whatever upstream did to it.
+          git show HEAD:README.md > README.md
+          git add README.md
+
+          # Pushes with GITHUB_TOKEN cannot touch workflow files. Keep ours exactly.
+          git rm -r -q --cached --ignore-unmatch .github/workflows
+          git checkout HEAD -- .github/workflows
+          git clean -fdq -- .github/workflows
+
+          if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+            echo "::error::Unresolved merge conflicts (README excluded):"
+            git diff --name-only --diff-filter=U
+            exit 1
+          fi
+
+          git commit --no-edit
+          git push origin "HEAD:${GITHUB_REF_NAME}"

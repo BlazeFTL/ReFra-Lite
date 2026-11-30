@@ -2,6 +2,11 @@ name: Build Lite APK
 
 on:
   workflow_dispatch:
+    inputs:
+      arm7:
+        description: "Also build armeabi-v7a (arm7)"
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths-ignore:
@@ -17,9 +22,30 @@ defaults:
     shell: bash
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      abis: ${{ steps.abis.outputs.abis }}
+    steps:
+      - id: abis
+        env:
+          ARM7: ${{ inputs.arm7 }}
+        run: |
+          if [ "$ARM7" = "true" ]; then
+            echo 'abis=["arm64-v8a","armeabi-v7a"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'abis=["arm64-v8a"]' >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: ${{ fromJSON(needs.plan.outputs.abis) }}
     steps:
       - uses: actions/checkout@v6
 
@@ -48,7 +74,7 @@ jobs:
       - name: Apply patches
         run: |
           set -e
-          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py patches/patch_library.py patches/patch_features.py patches/patch_settings.py patches/patch_albumview.py; do
+          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py patches/patch_library.py patches/patch_features.py patches/patch_settings.py patches/patch_albumview.py patches/patch_rename.py; do
             echo "== $p"
             python3 "$p"
           done
@@ -78,7 +104,7 @@ jobs:
             echo "::warning::No SIGNING_KEY secret. Using a throwaway key; APK will not update-install over a previous build."
             keytool -genkeypair -keystore app/androidApp/release_key.jks -alias lite \
               -storepass litepass -keypass litepass -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=Gallery Lite"
+              -validity 10000 -dname "CN=ReFra-Lite"
             {
               echo "SIGNING_KEY_ALIAS=lite"
               echo "SIGNING_KEY_PASSWORD=litepass"
@@ -86,8 +112,24 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
 
-      - name: Build APK (arm64-v8a, offline, no ML)
-        run: ./gradlew --build-cache --console=plain --stacktrace :app:androidApp:assembleArm64-v8aNoMLRelease 2>&1 | tee build.log
+      - name: Build APK (${{ matrix.abi }}, offline, no ML)
+        env:
+          ABI: ${{ matrix.abi }}
+        run: ./gradlew --build-cache --console=plain --stacktrace ":app:androidApp:assemble${ABI^}NoMLRelease" 2>&1 | tee build.log
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK="$(ls app/androidApp/build/outputs/apk-renamed/*/release/*.apk | head -n1)"
+          test -f "$APK"
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      # No name input: with archive=false the artifact takes the APK file name (it includes the ABI).
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.apk.outputs.path }}
+          archive: false
 
       - name: Failure summary
         if: failure()
@@ -97,11 +139,11 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: build-log
+          name: build-log-${{ matrix.abi }}
           path: build.log
 
       - name: APK size report
-        if: always()
+        if: success()
         continue-on-error: true
         run: |
           python3 - <<'PY'
@@ -126,9 +168,3 @@ jobs:
               for i in sorted(infos, key=lambda i: -i.compress_size)[:25]:
                   print(f"{mb(i.compress_size):7} MB  {i.filename}")
           PY
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: gallery-lite-arm64
-          path: app/androidApp/build/outputs/apk-renamed/**/*.apk
