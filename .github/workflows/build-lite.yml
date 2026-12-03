@@ -78,7 +78,7 @@ jobs:
       - name: Apply patches
         run: |
           set -e
-          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py patches/patch_library.py patches/patch_features.py patches/patch_settings.py patches/patch_albumview.py patches/patch_rename.py; do
+          for p in patches/patch_size.py patches/patch_noml.py patches/patch_ui.py patches/patch_filter.py patches/patch_library.py patches/patch_features.py patches/patch_settings.py patches/patch_albumview.py patches/patch_perf.py patches/patch_rename.py; do
             echo "== $p"
             python3 "$p"
           done
@@ -105,10 +105,8 @@ jobs:
               echo "SIGNING_STORE_PASSWORD=$KEY_STORE_PASSWORD"
             } >> "$GITHUB_ENV"
           else
-            echo "::warning::No SIGNING_KEY secret. Using a throwaway key; APK will not update-install over a previous build."
-            keytool -genkeypair -keystore app/androidApp/release_key.jks -alias lite \
-              -storepass litepass -keypass litepass -keyalg RSA -keysize 2048 \
-              -validity 10000 -dname "CN=ReFra-Lite"
+            echo "::notice::No SIGNING_KEY secret. Using the fixed key patches/lite_release.jks (same signature every build)."
+            cp patches/lite_release.jks app/androidApp/release_key.jks
             {
               echo "SIGNING_KEY_ALIAS=lite"
               echo "SIGNING_KEY_PASSWORD=litepass"
