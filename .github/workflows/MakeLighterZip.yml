@@ -1,0 +1,42 @@
+name: Build Filtered Source ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Create code-only ZIP
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/ReFra-Lite-source.zip"
+          # Source and config only. Binaries, models, fonts, translations, tests, docs and
+          # generated baseline profiles are left out so the zip stays small enough to upload.
+          git ls-files | grep -Ev \
+            -e '^(website|fastlane|screenshots|kotlin-js-store|app/docs|app/ml-models-pack|app/ml-models/catalog|editor/figma-review|ml-models/src/main/assets)/' \
+            -e '/(commonTest|androidHostTest|androidDeviceTest|androidTest|desktopTest|jsTest|test)/' \
+            -e '/baselineProfiles/' \
+            -e '/values-[a-z]{2,3}(-r[A-Z]{2})?/' \
+            -e '\.(png|jpe?g|webp|gif|ico|svg|ttf|otf|ttc|woff2?|mp4|mp3|ogg|wav|onnx|tflite|bin|jar|aar|so|apk|zip|pdf|lottie)$' \
+            | zip -9 -@ "$OUT"
+          unzip -tq "$OUT"
+          SIZE=$(stat -c %s "$OUT")
+          echo "zip size: $((SIZE / 1048576)) MB, files: $(unzip -Z1 "$OUT" | wc -l)"
+          test "$SIZE" -lt 47185920 || { echo "::error::ZIP over 45 MB; chat upload would truncate it. Add exclusions."; exit 1; }
+
+      - name: Upload ZIP directly
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/ReFra-Lite-source.zip
+          archive: false
+          retention-days: 7
