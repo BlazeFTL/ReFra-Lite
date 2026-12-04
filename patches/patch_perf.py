@@ -358,4 +358,46 @@ rep(
     "        }\n        //workManager.scheduleMediaMigrationCheck()\n",
 )
 
+# 16. Cached albums are shown before the live query returns. Drop any whose cover item is gone
+#     (folder deleted outside the app) with one primary-key lookup, so it never flashes back.
+REPO_IMPL = "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/repository/MediaRepositoryImpl.kt"
+rep(
+    REPO_IMPL,
+    "        readCache = { startupCache.readAlbums() },\n",
+    "        readCache = { startupCache.readAlbums()?.let { withoutDeletedCovers(it) } },\n",
+)
+rep(
+    REPO_IMPL,
+    "    override fun getAlbum(albumId: Long): Flow<Resource<Album>> =\n",
+    """    private suspend fun withoutDeletedCovers(albums: List<Album>): List<Album> = withContext(Dispatchers.IO) {
+        val coverIds = albums.mapNotNull { album ->
+            runCatching { android.content.ContentUris.parseId(album.uri) }.getOrNull()
+        }.distinct()
+        if (coverIds.isEmpty()) return@withContext albums
+        val existing = HashSet<Long>()
+        val filesUri = android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+        for (chunk in coverIds.chunked(300)) {
+            val cursor = try {
+                contentResolver.query(
+                    filesUri,
+                    arrayOf(android.provider.MediaStore.Files.FileColumns._ID),
+                    "_id IN (" + chunk.joinToString(",") + ")",
+                    null,
+                    null
+                )
+            } catch (e: Exception) {
+                null
+            } ?: return@withContext albums
+            cursor.use { while (it.moveToNext()) existing.add(it.getLong(0)) }
+        }
+        albums.filter { album ->
+            val id = runCatching { android.content.ContentUris.parseId(album.uri) }.getOrNull()
+            id == null || id in existing
+        }
+    }
+
+    override fun getAlbum(albumId: Long): Flow<Resource<Album>> =
+""",
+)
+
 done()
