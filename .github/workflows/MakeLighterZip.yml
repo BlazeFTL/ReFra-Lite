@@ -1,4 +1,4 @@
-name: Build Filtered Source ZIP
+name: Build Even Lighter Repo Zip
 
 on:
   workflow_dispatch:
