@@ -142,4 +142,73 @@ rep(
                                 withTimeoutOrNull(HDR_PROBE_MAX_WAIT_MS) {''',
 )
 
+# 6. Album cells: every cell composed the full option sheet (about 20 string lookups, sheet
+#    state, a DataStore collector, a flow collector and two sheets) although it is invisible
+#    until a long press. Compose it on the first long press instead and keep it after that, so
+#    the hide-then-act flows inside it behave as before.
+ALBUM_CMP = "app/feature/albums/src/commonMain/kotlin/com/dot/gallery/feature/albums/ui/components/AlbumComponent.kt"
+rep(
+    ALBUM_CMP,
+    "    val appBottomSheetState = rememberAppBottomSheetState()\n",
+    "    val appBottomSheetState = rememberAppBottomSheetState()\n"
+    "    var optionSheetUsed by remember { mutableStateOf(appBottomSheetState.isVisible) }\n",
+    count=2,
+)
+rep(ALBUM_CMP, "appBottomSheetState.show()", "run { optionSheetUsed = true; appBottomSheetState.show() }", count=3)
+rep(
+    ALBUM_CMP,
+    "        AlbumOptionSheet(\n            album = album,\n            appBottomSheetState = appBottomSheetState,\n",
+    "        if (optionSheetUsed) AlbumOptionSheet(\n            album = album,\n            appBottomSheetState = appBottomSheetState,\n",
+    count=2,
+)
+
+# 7. Heavy-format classifier memo (one getType binder call per Uri) was 1024 entries, so scrolling
+#    a big library re-queried it constantly.
+CLASSIFIER = "app/core/domain/src/androidMain/kotlin/com/dot/gallery/core/image/thumbnail/HeavyThumbnailClassifier.kt"
+rep(CLASSIFIER, "LinkedHashMap<String, HeavyThumbFormat?>(1024, 0.75f, true)", "LinkedHashMap<String, HeavyThumbFormat?>(8192, 0.75f, true)")
+rep(CLASSIFIER, "        ): Boolean = size > 1024\n", "        ): Boolean = size > 8192\n")
+
+# 8. Hide videos: filter in SQL as well, so video rows are never read or mapped. Rebuilt on every
+#    toggle (flatMapLatest), so turning the filter off brings videos back without a restart.
+MEDIA_FLOW = "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/mediastore/queries/MediaFlow.kt"
+rep(
+    MEDIA_FLOW,
+    "    override fun flowCursor(): Flow<Cursor?> {\n        if (bucketIds.isEmpty()) return flowOf(null)\n",
+    "    override fun flowCursor(): Flow<Cursor?> = flowCursor(HideVideos.hidden)\n\n"
+    "    private fun flowCursor(hideVideos: Boolean): Flow<Cursor?> {\n        if (bucketIds.isEmpty()) return flowOf(null)\n",
+)
+rep(
+    MEDIA_FLOW,
+    "            else -> MediaQuery.Selection.imageOrVideo\n        }\n        val orderedBucketIds",
+    "            else -> if (hideVideos) MediaQuery.Selection.image else MediaQuery.Selection.imageOrVideo\n        }\n        val orderedBucketIds",
+)
+rep(
+    MEDIA_FLOW,
+    "    override fun flowData() = withoutHiddenVideos(flowCursor().mapEachRow(\n",
+    "    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)\n"
+    "    override fun flowData() = withoutHiddenVideos(HideVideos.enabled.flatMapLatest { hidden -> flowCursor(hidden).mapEachRow(\n",
+)
+rep(MEDIA_FLOW, "    })\n}\n\nprivate fun withoutHiddenVideos", "    } })\n}\n\nprivate fun withoutHiddenVideos")
+add_import(MEDIA_FLOW, "import kotlinx.coroutines.flow.flatMapLatest")
+
+# 9. No background smart scan at start. Its METADATA phase opens every photo and video file and
+#    writes the database several times per item while the grid is loading, and nothing in this
+#    build reads the result (search, categories and faces are gone; the info sheet fetches on demand).
+rep(
+    "app/androidApp/src/main/kotlin/com/dot/gallery/GalleryApp.kt",
+    "            if (!smartScanScheduler.resumeActiveRun()) {\n"
+    "                smartScanScheduler.automaticIfNeeded(SmartScanFeature.ALL_MASK)\n"
+    "            }\n",
+    "",
+)
+
+# 10. Viewer: motion-photo parsing (and for motion photos a video extract plus a 12-frame filmstrip)
+#     ran for every page the pager passed through. Wait until the page has settled.
+MOTION = "app/feature/viewer/src/androidMain/kotlin/com/dot/gallery/feature/viewer/components/media/MotionPhotoViewer.kt"
+rep(
+    MOTION,
+    "    LaunchedEffect(media?.id) {\n        viewModel.prepareMotionPhoto(media)\n    }\n",
+    "    LaunchedEffect(media?.id) {\n        kotlinx.coroutines.delay(400)\n        viewModel.prepareMotionPhoto(media)\n    }\n",
+)
+
 done()
