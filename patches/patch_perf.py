@@ -211,4 +211,181 @@ rep(
     "    LaunchedEffect(media?.id) {\n        kotlinx.coroutines.delay(400)\n        viewModel.prepareMotionPhoto(media)\n    }\n",
 )
 
+# 11. Albums list: stale-while-revalidate. The startup cache was only valid while the MediaStore
+#     generation was unchanged, and it moves on any change (other apps, downloads, rescans). On a
+#     mismatch the skeleton stayed until the full query finished (10-15 s). Now the cached albums
+#     show at once (only the permission grant must match) and the live query replaces them.
+#     The cache is also written when the generation moved during the query, so it never goes stale.
+CACHE = f"{APP}/core/startup/StartupMediaCache.kt"
+rep(
+    CACHE,
+    "            validate = { dtos -> validateCachedAlbums(dtos) }\n        )?.map { it.toAlbum() }\n",
+    "            validate = { dtos -> validateCachedAlbums(dtos) },\n            ignoreMediaVersion = true\n        )?.map { it.toAlbum() }\n",
+)
+rep(
+    CACHE,
+    "        val dtos = albums.map { it.toCachedStartupAlbum() }\n",
+    "        if (albums.isEmpty()) {\n"
+    "            removeEntry(ALBUMS_PAYLOAD_KEY, ALBUMS_STAMP_KEY, \"albums\")\n"
+    "            return\n"
+    "        }\n"
+    "        val dtos = albums.map { it.toCachedStartupAlbum() }\n",
+)
+rep(
+    CACHE,
+    "            label = \"albums\"\n        )\n    }\n",
+    "            label = \"albums\",\n            requireSameStamp = false\n        )\n    }\n",
+)
+rep(
+    CACHE,
+    "        decode: (String) -> T,\n        validate: (T) -> Boolean\n    ): T? {\n",
+    "        decode: (String) -> T,\n        validate: (T) -> Boolean,\n        ignoreMediaVersion: Boolean = false\n    ): T? {\n",
+)
+rep(
+    CACHE,
+    "        if (!isStampUsable(storedStamp, stampBefore)) return null\n",
+    "        val stampOk = if (ignoreMediaVersion) {\n"
+    "            storedStamp.permissionMask == stampBefore.permissionMask\n"
+    "        } else {\n"
+    "            isStampUsable(storedStamp, stampBefore)\n"
+    "        }\n"
+    "        if (!stampOk) return null\n",
+)
+rep(
+    CACHE,
+    "        if (currentStamp() != stampBefore) return null\n",
+    "        if (!ignoreMediaVersion && currentStamp() != stampBefore) return null\n",
+)
+rep(
+    CACHE,
+    "        encodedPayload: String,\n        label: String\n    ) {\n",
+    "        encodedPayload: String,\n        label: String,\n        requireSameStamp: Boolean = true\n    ) {\n",
+)
+rep(CACHE, "                if (now != stamp) {\n", "                if (requireSameStamp && now != stamp) {\n")
+
+# 12. Albums query: never scan the unclassified-extension (LIKE) clause for the list (it forced a
+#     read of every non-media file row). Videos stay in the query and are dropped by mime in the
+#     loop, as before: media_type and mime_type can disagree, so excluding by media_type in SQL
+#     hid photo-only folders whose items MediaStore had not tagged as images.
+DATA_MS = "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/mediastore"
+rep(
+    f"{DATA_MS}/MediaQuery.kt",
+    "        val imageOrVideo: Query get() = image or video\n",
+    "        val imageOrVideo: Query get() = image or video\n\n"
+    "        /** Album list scan: indexed media types only, never the unclassified-extension LIKE scan. */\n"
+    "        val albumScan: Query get() = imageType or video\n",
+)
+rep(
+    f"{DATA_MS}/queries/AlbumsFlow.kt",
+    "            else -> MediaQuery.Selection.imageOrVideo\n        }\n        val rawMimeType",
+    "            else -> MediaQuery.Selection.albumScan\n        }\n        val rawMimeType",
+)
+
+# 13. MediaStore change bursts (a download or scan sends many notifications) each started a full
+#     query. Coalesce them: wait 150 ms after the last notification, then run one query.
+QUERY_EXT = "app/core/domain/src/androidMain/kotlin/com/dot/gallery/core/util/ext/ContentResolverQueryExt.kt"
+rep(
+    QUERY_EXT,
+    """        override fun onChange(selfChange: Boolean) {
+            launch(Dispatchers.IO) {
+                mutex.withLock {
+                    cancellationSignal.cancel()
+                    cancellationSignal = CancellationSignal()
+                }
+                runCatching {
+                    trySend(query(uri, projection, queryArgs, cancellationSignal))
+                }
+            }
+        }
+""",
+    """        private val pending = java.util.concurrent.atomic.AtomicReference<kotlinx.coroutines.Job?>(null)
+
+        override fun onChange(selfChange: Boolean) {
+            val job = launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(150)
+                mutex.withLock {
+                    cancellationSignal.cancel()
+                    cancellationSignal = CancellationSignal()
+                }
+                runCatching {
+                    trySend(query(uri, projection, queryArgs, cancellationSignal))
+                }
+            }
+            pending.getAndSet(job)?.cancel()
+        }
+""",
+    count=2,
+)
+
+# 14. Viewer: code scan ran on every settled photo (quick pass, then a second larger decode with
+#     caches off when nothing was found). Use the existing "on tap" mode by default: the scan
+#     button appears in the viewer instead. The OCR runtime (pack store catalog parse + prune) was
+#     built on every viewer open; this build has no OCR models, so leave it out.
+rep(
+    "app/core/domain/src/commonMain/kotlin/com/dot/gallery/domain/settings/SettingsKeys.kt",
+    'PrefKey.string("code_scan_mode", default = CODE_SCAN_MODE_AUTO)',
+    'PrefKey.string("code_scan_mode", default = CODE_SCAN_MODE_ON_TAP)',
+)
+rep(
+    f"{VIEW}/MediaViewScreen.kt",
+    """    val ocrRuntime = remember {
+        runCatching { WorkComponentHolder.component.let { OcrRuntime(it.ocrPackStore, it.ppOcrV5Engine, it.ocrRepository) } }
+            .onFailure { printWarn("insight.ocr", "No OCR runtime for the viewer", mapOf("error" to it.toString())) }
+            .getOrNull()
+    }
+""",
+    "    val ocrRuntime = remember<OcrRuntime?> { null }\n",
+)
+
+# 15. updateInternalDatabase (run after every timeline load, i.e. whenever an album or the viewer
+#     is open) still called smartScanScheduler.automaticIfNeeded, so the background metadata scan
+#     (opens every photo and video) came back after patch 9 removed it from app start.
+rep(
+    "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/repository/MediaRepositoryImpl.kt",
+    "            smartScanScheduler.automaticIfNeeded(SmartScanFeature.ALL_MASK)\n        }\n        //workManager.scheduleMediaMigrationCheck()\n",
+    "        }\n        //workManager.scheduleMediaMigrationCheck()\n",
+)
+
+# 16. Cached albums are shown before the live query returns. Drop any whose cover item is gone
+#     (folder deleted outside the app) with one primary-key lookup, so it never flashes back.
+REPO_IMPL = "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/repository/MediaRepositoryImpl.kt"
+rep(
+    REPO_IMPL,
+    "        readCache = { startupCache.readAlbums() },\n",
+    "        readCache = { startupCache.readAlbums()?.let { withoutDeletedCovers(it) } },\n",
+)
+rep(
+    REPO_IMPL,
+    "    override fun getAlbum(albumId: Long): Flow<Resource<Album>> =\n",
+    """    private suspend fun withoutDeletedCovers(albums: List<Album>): List<Album> = withContext(Dispatchers.IO) {
+        val coverIds = albums.mapNotNull { album ->
+            runCatching { android.content.ContentUris.parseId(album.uri) }.getOrNull()
+        }.distinct()
+        if (coverIds.isEmpty()) return@withContext albums
+        val existing = HashSet<Long>()
+        val filesUri = android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+        for (chunk in coverIds.chunked(300)) {
+            val cursor = try {
+                contentResolver.query(
+                    filesUri,
+                    arrayOf(android.provider.MediaStore.Files.FileColumns._ID),
+                    "_id IN (" + chunk.joinToString(",") + ")",
+                    null,
+                    null
+                )
+            } catch (e: Exception) {
+                null
+            } ?: return@withContext albums
+            cursor.use { while (it.moveToNext()) existing.add(it.getLong(0)) }
+        }
+        albums.filter { album ->
+            val id = runCatching { android.content.ContentUris.parseId(album.uri) }.getOrNull()
+            id == null || id in existing
+        }
+    }
+
+    override fun getAlbum(albumId: Long): Flow<Resource<Album>> =
+""",
+)
+
 done()
