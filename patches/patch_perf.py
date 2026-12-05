@@ -264,34 +264,22 @@ rep(
 rep(CACHE, "                if (now != stamp) {\n", "                if (requireSameStamp && now != stamp) {\n")
 
 # 12. Albums query: never scan the unclassified-extension (LIKE) clause for the list (it forced a
-#     read of every non-media file row), and when videos are hidden leave them out in SQL instead of
-#     reading each row and dropping it in a loop. Rebuilt when the toggle changes.
+#     read of every non-media file row). Videos stay in the query and are dropped by mime in the
+#     loop, as before: media_type and mime_type can disagree, so excluding by media_type in SQL
+#     hid photo-only folders whose items MediaStore had not tagged as images.
 DATA_MS = "app/core/data/src/androidMain/kotlin/com/dot/gallery/data/mediastore"
 rep(
     f"{DATA_MS}/MediaQuery.kt",
     "        val imageOrVideo: Query get() = image or video\n",
     "        val imageOrVideo: Query get() = image or video\n\n"
     "        /** Album list scan: indexed media types only, never the unclassified-extension LIKE scan. */\n"
-    "        fun albumScan(hideVideos: Boolean): Query = if (hideVideos) imageType else imageType or video\n",
-)
-ALBUMS_FLOW = f"{DATA_MS}/queries/AlbumsFlow.kt"
-rep(
-    ALBUMS_FLOW,
-    "    override fun flowCursor(): Flow<Cursor?> {\n        // Trash and Favorites are not supported on API 29\n",
-    "    override fun flowCursor(): Flow<Cursor?> = flowCursor(HideVideos.hidden)\n\n"
-    "    private fun flowCursor(hideVideos: Boolean): Flow<Cursor?> {\n        // Trash and Favorites are not supported on API 29\n",
+    "        val albumScan: Query get() = imageType or video\n",
 )
 rep(
-    ALBUMS_FLOW,
+    f"{DATA_MS}/queries/AlbumsFlow.kt",
     "            else -> MediaQuery.Selection.imageOrVideo\n        }\n        val rawMimeType",
-    "            else -> MediaQuery.Selection.albumScan(hideVideos)\n        }\n        val rawMimeType",
+    "            else -> MediaQuery.Selection.albumScan\n        }\n        val rawMimeType",
 )
-rep(
-    ALBUMS_FLOW,
-    "    override fun flowData() = flowCursor().mapLatest { it ->\n",
-    "    override fun flowData() = HideVideos.enabled.flatMapLatest { hidden -> flowCursor(hidden) }.mapLatest { it ->\n",
-)
-add_import(ALBUMS_FLOW, "import kotlinx.coroutines.flow.flatMapLatest")
 
 # 13. MediaStore change bursts (a download or scan sends many notifications) each started a full
 #     query. Coalesce them: wait 150 ms after the last notification, then run one query.
