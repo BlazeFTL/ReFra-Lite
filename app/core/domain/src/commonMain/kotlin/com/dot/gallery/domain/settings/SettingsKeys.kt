@@ -6,6 +6,7 @@
 package com.dot.gallery.domain.settings
 
 import com.dot.gallery.core.presentation.components.FilterKind
+import com.dot.gallery.domain.model.AlbumViewPrefs
 import com.dot.gallery.domain.model.AlbumViewType
 import com.dot.gallery.domain.model.LastSort
 import com.dot.gallery.domain.model.SearchHistory
@@ -14,6 +15,7 @@ import com.dot.gallery.domain.model.StoryCardsConfig
 import com.dot.gallery.domain.model.TimelineFilter
 import com.dot.gallery.domain.util.OrderType
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 
 /**
@@ -72,6 +74,12 @@ object SettingsKeys {
     /** Album ids in the order the user arranged them; empty means the sort applies to every album. */
     val albumCustomOrder = PrefKey.serializable(
         "album_custom_order", emptyList<Long>(), ListSerializer(Long.serializer())
+    )
+    /** Albums that keep their own sort and filters, by album id; absent albums use the shared order. */
+    val albumViewOverrides = PrefKey.serializable(
+        "album_view_overrides",
+        emptyMap<Long, AlbumViewPrefs>(),
+        MapSerializer(Long.serializer(), AlbumViewPrefs.serializer()),
     )
     // Selection sheet
     val selectionTitles = PrefKey.bool("selection_titles", default = true)
@@ -249,7 +257,6 @@ object SettingsKeys {
     /** Timeline headers name where the photos were taken. */
     val timelineHeaderPlaces = PrefKey.bool("timeline_header_places", default = true)
     /** The timeline's sticky date header floats as a pill that opens the months view. */
-    val timelineFloatingDateLabel = PrefKey.bool("timeline_floating_date_label", default = true)
     val showLocationCategories = PrefKey.bool("library_show_location_categories", default = true)
     val hiddenSections = PrefKey.stringSet("library_hidden_sections")
     val libraryShownShortcuts = PrefKey.stringSet("library_shown_shortcuts")
