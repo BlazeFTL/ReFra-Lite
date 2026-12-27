@@ -1,3 +1,7 @@
+## **ARCHIVED:** This repository is no longer actively maintained but may be revived in the future.
+
+---
+
 <div align="center">
 
 <img src=".github/assets/banner.svg" alt="ReFra-Lite" width="100%">
